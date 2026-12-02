@@ -5,6 +5,19 @@
 
 #include "matmul.cuh"
 
+// Moves managed memory to the GPU. CUDA 13 changed cudaMemPrefetchAsync to
+// take a cudaMemLocation and flags instead of a device number.
+static void prefetch_to_device(const void *p, size_t bytes, int dev) {
+#if CUDART_VERSION >= 13000
+  cudaMemLocation loc{};
+  loc.type = cudaMemLocationTypeDevice;
+  loc.id = dev;
+  cudaMemPrefetchAsync(p, bytes, loc, 0);
+#else
+  cudaMemPrefetchAsync(p, bytes, dev);
+#endif
+}
+
 // Fills A and B (n x n, managed memory) with random values, moves them to the
 // GPU, times one call of mm(A, B, C, n, block_dim) with CUDA events, and
 // prints C[0], C[n*n - 1] and the time in ms.
@@ -25,9 +38,9 @@ void run(MM mm, unsigned int n, unsigned int block_dim, Dist dist,
   // the multiplication and not the page migration.
   int dev = 0;
   cudaGetDevice(&dev);
-  cudaMemPrefetchAsync(A, nn * sizeof(T), dev);
-  cudaMemPrefetchAsync(B, nn * sizeof(T), dev);
-  cudaMemPrefetchAsync(C, nn * sizeof(T), dev);
+  prefetch_to_device(A, nn * sizeof(T), dev);
+  prefetch_to_device(B, nn * sizeof(T), dev);
+  prefetch_to_device(C, nn * sizeof(T), dev);
   cudaDeviceSynchronize();
 
   cudaEvent_t start, stop;
