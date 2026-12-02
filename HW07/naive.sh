@@ -5,6 +5,7 @@
 #SBATCH -e naive.err
 #SBATCH -c 1
 #SBATCH --gres=gpu:1
+#SBATCH --mem=24G
 #SBATCH -t 0-00:20:00
 
 # 1e: naive (non-tiled) float matmul at n = 2^14, block_dim 8, 16, 32.
