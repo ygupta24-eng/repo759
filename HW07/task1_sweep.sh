@@ -5,6 +5,7 @@
 #SBATCH -e task1_sweep.err
 #SBATCH -c 1
 #SBATCH --gres=gpu:1
+#SBATCH --mem=24G
 #SBATCH -t 0-00:30:00
 
 # 1b: time vs n for n = 2^5 .. 2^14, block_dim 16.

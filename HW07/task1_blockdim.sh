@@ -5,6 +5,7 @@
 #SBATCH -e task1_blockdim.err
 #SBATCH -c 1
 #SBATCH --gres=gpu:1
+#SBATCH --mem=24G
 #SBATCH -t 0-00:30:00
 
 # 1c: which block_dim is fastest at n = 2^14.
