@@ -1,3 +1,4 @@
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -33,6 +34,18 @@ int main(int argc, char **argv) {
   cudaMemcpy(d_in, h.data(), static_cast<size_t>(N) * sizeof(float),
              cudaMemcpyHostToDevice);
 
+  // Warm-up on a small scratch array: the first kernel launch pays a
+  // one-time cost (loading the kernel onto the GPU) that should not count.
+  {
+    float *w_in = nullptr, *w_out = nullptr;
+    cudaMalloc(&w_in, 2 * tpb * sizeof(float));
+    cudaMalloc(&w_out, sizeof(float));
+    cudaMemset(w_in, 0, 2 * tpb * sizeof(float));
+    reduce(&w_in, &w_out, 2 * tpb, tpb);
+    cudaFree(w_in);
+    cudaFree(w_out);
+  }
+
   cudaEvent_t start, stop;
   cudaEventCreate(&start);
   cudaEventCreate(&stop);
@@ -45,6 +58,16 @@ int main(int argc, char **argv) {
 
   float sum = 0.0f;
   cudaMemcpy(&sum, d_in, sizeof(float), cudaMemcpyDeviceToHost);
+  // Check against a CPU sum in double (stderr only, so the required output
+  // stays the same). The GPU adds in float and in a different order, so allow
+  // a small relative difference.
+  double ref = 0.0;
+  for (float x : h) ref += x;
+  const double diff = sum > ref ? sum - ref : ref - sum;
+  if (diff > 1e-3 * (std::sqrt(static_cast<double>(N)) + 1.0)) {
+    std::fprintf(stderr, "check failed: GPU %g, CPU %g\n", sum, ref);
+  }
+
   std::printf("%g\n%g\n", sum, ms);
 
   cudaEventDestroy(start);
