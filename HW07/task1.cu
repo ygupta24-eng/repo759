@@ -18,6 +18,27 @@ static void prefetch_to_device(const void *p, size_t bytes, int dev) {
 #endif
 }
 
+// C[i][j] of A * B computed on the CPU, accumulated in double.
+template <typename T>
+T cpu_entry(const T *A, const T *B, unsigned int n, unsigned int i,
+            unsigned int j) {
+  double sum = 0.0;
+  for (unsigned int k = 0; k < n; k++) {
+    sum += static_cast<double>(A[static_cast<size_t>(i) * n + k]) *
+           static_cast<double>(B[static_cast<size_t>(k) * n + j]);
+  }
+  return static_cast<T>(sum);
+}
+
+// Exact for int; relative tolerance for float/double (summation order differs).
+template <typename T>
+bool close_enough(T gpu, T cpu) {
+  const double g = static_cast<double>(gpu), c = static_cast<double>(cpu);
+  const double diff = g > c ? g - c : c - g;
+  const double mag = c > 0 ? c : -c;
+  return diff <= 1e-3 * (mag > 1.0 ? mag : 1.0);
+}
+
 // Fills A and B (n x n, managed memory) with random values, moves them to the
 // GPU, times one call of mm(A, B, C, n, block_dim) with CUDA events, and
 // prints C[0], C[n*n - 1] and the time in ms.
@@ -43,6 +64,10 @@ void run(MM mm, unsigned int n, unsigned int block_dim, Dist dist,
   prefetch_to_device(C, nn * sizeof(T), dev);
   cudaDeviceSynchronize();
 
+  // Warm-up on a 1x1 problem: the first launch of a kernel pays a one-time
+  // cost (loading it onto the GPU) that should not count in the timing.
+  mm(A, B, C, 1, block_dim);
+
   cudaEvent_t start, stop;
   cudaEventCreate(&start);
   cudaEventCreate(&stop);
@@ -52,6 +77,16 @@ void run(MM mm, unsigned int n, unsigned int block_dim, Dist dist,
   cudaEventSynchronize(stop);
   float ms = 0.0f;
   cudaEventElapsedTime(&ms, start, stop);
+
+  // Check the two printed elements against a CPU dot product (stderr only, so
+  // the required output stays the same).
+  const T c0 = cpu_entry(A, B, n, 0, 0);
+  const T cl = cpu_entry(A, B, n, n - 1, n - 1);
+  if (!close_enough(C[0], c0) || !close_enough(C[nn - 1], cl)) {
+    std::fprintf(stderr, "check failed: GPU %g %g, CPU %g %g\n",
+                 static_cast<double>(C[0]), static_cast<double>(C[nn - 1]),
+                 static_cast<double>(c0), static_cast<double>(cl));
+  }
 
   std::printf("%g\n%g\n%g\n", static_cast<double>(C[0]),
               static_cast<double>(C[nn - 1]), ms);
